@@ -238,7 +238,7 @@ def test_reads_ids_from_references(reference: Any, expected: int) -> None:
 
 
 @pytest.mark.parametrize(
-    "reference", [0, -1, "", "abc", True, {"name": "x"}, "https://example.org/api/v3.0/member/1"]
+    "reference", [0, -1, "", "abc", True, "1\n2", "١٢", "https://example.org/api/v3.0/member/1"]
 )
 def test_refuses_what_is_not_an_id(reference: Any) -> None:
     with pytest.raises(ValueError, match="neither an id nor the URL"):

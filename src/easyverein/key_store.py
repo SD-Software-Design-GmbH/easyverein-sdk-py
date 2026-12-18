@@ -24,7 +24,7 @@ class KeyFile:
         self.path = Path(path)
 
     def load(self) -> str:
-        key = self.path.read_text(encoding="utf-8").strip()
+        key = self.path.read_text(encoding="utf-8-sig").strip()
         if not key:
             raise ValueError(f"{self.path} is empty")
         return key
@@ -56,7 +56,7 @@ def key_file(path: str | os.PathLike[str]) -> KeyFile:
 
 def _finish_interrupted_update(temporary: Path, target: Path) -> None:
     try:
-        new_key = temporary.read_text(encoding="utf-8").strip()
+        new_key = temporary.read_text(encoding="utf-8-sig").strip()
     except FileNotFoundError:
         return
     if new_key:

@@ -15,6 +15,9 @@ class ApiError(Exception):
         self.url = url
         self.body = body
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        return _restore, (type(self), self.status, self.method, self.url, self.body, self.args)
+
 
 class AuthenticationError(ApiError):
     pass
@@ -38,6 +41,14 @@ class ValidationError(ApiError):
         self.field_errors = {
             field: messages for field, messages in _read_messages(body).items() if field != _GENERAL
         }
+
+
+def _restore(
+    error_type: type[ApiError], status: int, method: str, url: str, body: Any, args: tuple[Any, ...]
+) -> ApiError:
+    error = error_type(status, method, url, body)
+    error.args = args
+    return error
 
 
 _ERROR_TYPES: dict[int, type[ApiError]] = {

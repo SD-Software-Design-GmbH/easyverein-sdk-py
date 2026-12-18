@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextlib
 from collections.abc import Sequence
 from decimal import ROUND_HALF_UP, Decimal
-from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
 
 from .ids import Reference, to_id
 
@@ -31,7 +31,7 @@ class Invoices:
         items: Sequence[InvoiceItem],
         pdf: FileContent | None = None,
         finalize: bool = False,
-    ) -> Entry:
+    ) -> Any:
         draft = self._client.request(
             "POST",
             "invoice/create-invoice",
@@ -39,7 +39,7 @@ class Invoices:
                 "kind": kind,
                 "related_address": to_id(contact, "contact-details"),
                 "description": description,
-                "invoice_items": [{**item, "unit_price": float(item["unit_price"])} for item in items],
+                "invoice_items": [dict(item) for item in items],
                 "total_price": _total(items),
                 "is_draft": True,
             },

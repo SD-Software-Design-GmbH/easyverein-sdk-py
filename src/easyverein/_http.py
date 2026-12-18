@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import json
+import math
 import re
 import time
 import warnings
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from email.utils import parsedate_to_datetime
 from typing import Any
 
@@ -16,18 +19,24 @@ from .key_store import KeyStore
 
 HOST = "https://easyverein.com"
 API_PATH = "/api/v3.0/"
-_DEFAULT_WAIT_SECONDS = 60
+_DEFAULT_WAIT_SECONDS = 60.0
+_MAXIMUM_WAIT_SECONDS = 300.0
 _MAX_ATTEMPTS = 5
 _MAX_REDIRECTS = 5
 _KEY_EXCHANGE_TIMEOUT_SECONDS = 120
-_ABSOLUTE = re.compile(r"^[a-z][a-z0-9+.-]*://", re.IGNORECASE)
+_ABSOLUTE = re.compile(r"[a-z][a-z0-9+.-]*://", re.IGNORECASE)
 
-ParameterValue = str | int | float | bool | date | datetime | Sequence[str | int] | None
+Scalar = str | int | float | bool | date | Decimal
+ParameterValue = Scalar | Iterable[Scalar] | None
 Files = Mapping[str, tuple[str, bytes]]
 
 
+class KeyRenewalWarning(UserWarning):
+    pass
+
+
 def _warn(message: str) -> None:
-    warnings.warn(message, stacklevel=3)
+    warnings.warn(message, KeyRenewalWarning, stacklevel=3)
 
 
 class Http:
@@ -40,7 +49,7 @@ class Http:
         transport: httpx.BaseTransport | None,
     ) -> None:
         self._client = httpx.Client(timeout=timeout, transport=transport, follow_redirects=False)
-        self.key = ApiKey(api_key, key_store, self._request_new_key, on_warning or _warn)
+        self.key = ApiKey(api_key, key_store, self._request_new_key, on_warning or _warn, timeout)
         self.clock_offset = timedelta(0)
 
     def close(self) -> None:
@@ -50,7 +59,7 @@ class Http:
         self,
         method: str,
         path: str,
-        params: Mapping[str, ParameterValue] | None = None,
+        params: Mapping[str, object] | None = None,
         body: Any = None,
         files: Files | None = None,
     ) -> Any:
@@ -66,11 +75,15 @@ class Http:
         self,
         method: str,
         path: str,
-        params: Mapping[str, ParameterValue] | None = None,
+        params: Mapping[str, object] | None = None,
         body: Any = None,
         files: Files | None = None,
     ) -> httpx.Response:
         url = to_url(path, params)
+        content = None if body is None or files is not None else to_json(body)
+        headers = {"Accept": "application/json"}
+        if content is not None:
+            headers["Content-Type"] = "application/json"
         key = self.key.current()
         attempt = 0
         redirects = 0
@@ -79,14 +92,14 @@ class Http:
             response = self._client.request(
                 method,
                 url,
-                headers={"Accept": "application/json", "Authorization": f"Bearer {key}"},
-                json=body if files is None else None,
+                headers={**headers, "Authorization": f"Bearer {key}"},
+                content=content,
                 data=body if files is not None else None,
                 files=files,
             )
             self._remember_server_time(response)
 
-            if response.is_redirect and method in ("GET", "HEAD") and redirects < _MAX_REDIRECTS:
+            if response.has_redirect_location and method in ("GET", "HEAD") and redirects < _MAX_REDIRECTS:
                 redirects += 1
                 attempt -= 1
                 url = to_url(str(url.join(response.headers["Location"])))
@@ -99,7 +112,7 @@ class Http:
                 if newer_key:
                     key = newer_key
                     continue
-            if response.is_error:
+            if response.is_error or 300 <= response.status_code < 400:
                 raise to_api_error(response.status_code, method, str(url), _read_body(response))
             if response.headers.get("token_refresh_needed", "").lower() == "true":
                 self.key.expires_soon(key)
@@ -123,12 +136,14 @@ class Http:
     def _remember_server_time(self, response: httpx.Response) -> None:
         try:
             server_time = parsedate_to_datetime(response.headers.get("Date", ""))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, IndexError):
             return
+        if server_time.tzinfo is None:
+            server_time = server_time.replace(tzinfo=UTC)
         self.clock_offset = server_time - datetime.now(UTC)
 
 
-def to_url(path: str, params: Mapping[str, ParameterValue] | None = None) -> httpx.URL:
+def to_url(path: str, params: Mapping[str, object] | None = None) -> httpx.URL:
     if not path:
         raise ValueError("The path is empty")
     if _ABSOLUTE.match(path):
@@ -139,35 +154,66 @@ def to_url(path: str, params: Mapping[str, ParameterValue] | None = None) -> htt
         url = httpx.URL(f"{HOST}{path}")
     else:
         url = httpx.URL(f"{HOST}{API_PATH}{path.lstrip('/')}")
-    if url.scheme != "https" or url.host != "easyverein.com" or url.port not in (None, 443):
+    if url.scheme != "https" or url.host != "easyverein.com" or url.port not in (None, 443) or url.userinfo:
         raise ValueError(f"The API key is only sent to {HOST}")
     if params:
         url = url.copy_merge_params({name: _parameter_text(name, value) for name, value in params.items()})
     return url
 
 
-def _parameter_text(name: str, value: ParameterValue) -> str:
-    if isinstance(value, bool):
-        text = "true" if value else "false"
-    elif isinstance(value, datetime):
-        moment = value if value.tzinfo else value.astimezone()
-        text = moment.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-    elif isinstance(value, date):
-        text = value.isoformat()
-    elif isinstance(value, (list, tuple, set, frozenset)):
-        text = ",".join(str(item) for item in value)
+def to_json(body: Any) -> bytes:
+    return json.dumps(body, default=_json_value, ensure_ascii=False).encode()
+
+
+def _json_value(value: Any) -> Any:
+    if isinstance(value, datetime):
+        return _timestamp(value)
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return str(value)
+    raise TypeError(f"Object of type {type(value).__name__} cannot be sent to the API")
+
+
+def _timestamp(value: datetime) -> str:
+    moment = value if value.tzinfo else value.astimezone()
+    return moment.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _parameter_text(name: str, value: object) -> str:
+    if isinstance(value, Iterable) and not isinstance(value, (str, bytes, Mapping)):
+        text = ",".join(_scalar_text(name, item) for item in value)
     else:
-        text = "" if value is None else str(value)
+        text = _scalar_text(name, value)
     if not text:
         raise ValueError(f"The parameter {name} is empty. The API would ignore it and return all entries.")
     return text
 
 
+def _scalar_text(name: str, value: object) -> str:
+    if value is None or value == "":
+        raise ValueError(f"The parameter {name} is empty. The API would ignore it and return all entries.")
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, datetime):
+        return _timestamp(value)
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    if isinstance(value, (str, int, float, Decimal)):
+        return str(value)
+    raise TypeError(f"The parameter {name} has a value of type {type(value).__name__}")
+
+
 def _wait_seconds(response: httpx.Response) -> float:
     try:
-        return float(response.headers["Retry-After"])
+        seconds = float(response.headers["Retry-After"])
     except (KeyError, ValueError):
         return _DEFAULT_WAIT_SECONDS
+    if not math.isfinite(seconds):
+        return _DEFAULT_WAIT_SECONDS
+    return min(max(seconds, 0.0), _MAXIMUM_WAIT_SECONDS)
 
 
 def _read_body(response: httpx.Response) -> Any:

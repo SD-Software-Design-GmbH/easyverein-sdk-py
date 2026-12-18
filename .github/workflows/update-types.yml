@@ -25,7 +25,7 @@ jobs:
         with:
           python-version: '3.13'
       - run: pip install -e ".[dev]"
-      - run: python scripts/generate_resources.py && ruff format src/easyverein/_generated
+      - run: python scripts/generate_resources.py && ruff format src/easyverein/types.py
       - id: diff
         run: |
           if git diff --quiet; then
@@ -42,7 +42,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -C "$BRANCH"
-          git add src/easyverein/_generated
+          git add src/easyverein/types.py
           git commit -m "Update types from the OpenAPI document"
           git push --force origin "$BRANCH"
           if [ "${{ steps.check.outcome }}" = "success" ]; then

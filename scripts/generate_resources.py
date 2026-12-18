@@ -9,7 +9,7 @@ from typing import Any
 
 SPEC_URL = "https://easyverein.com/api/v3.0/openapi.json"
 PATH_PREFIX = "/api/v3.0/"
-OUTPUT = Path(__file__).parent.parent / "src" / "easyverein" / "_generated" / "resources.py"
+OUTPUT = Path(__file__).parent.parent / "src" / "easyverein" / "types.py"
 OWN_PARAMETERS = {"limit", "page", "query", "show_count", "endpoint"}
 ADDED_FIELDS: dict[str, dict[str, dict[str, Any]]] = {
     "contact-details-custom-field-assignment": {
@@ -121,7 +121,13 @@ def class_name(resource: str, suffix: str) -> str:
     return "".join(part.capitalize() for part in re.split(r"[^a-zA-Z0-9]+", resource) if part) + suffix
 
 
-def typed_dict(name: str, fields: dict[str, str], total: bool, required: list[str] | None = None) -> str:
+def typed_dict(
+    name: str,
+    fields: dict[str, str],
+    total: bool,
+    required: list[str] | None = None,
+    input_type: bool = False,
+) -> str:
     if not fields:
         return f'{name} = TypedDict("{name}", {{}})\n'
     lines = []
@@ -129,6 +135,8 @@ def typed_dict(name: str, fields: dict[str, str], total: bool, required: list[st
         type_ = fields[field]
         if not total and field in (required or []):
             type_ = f"Required[{type_}]"
+        elif not total and input_type and not type_.endswith("None"):
+            type_ = f"{type_} | None"
         lines.append(f"        {json.dumps(field)}: {type_},")
     flag = "" if total else ", total=False"
     return f'{name} = TypedDict(\n    "{name}",\n    {{\n' + "\n".join(lines) + f"\n    }}{flag},\n)\n"
@@ -207,10 +215,12 @@ def render(spec: dict[str, Any]) -> str:
         blocks.append(typed_dict(class_name(name, "Filter"), filters(listing["get"]), total=False))
         create = body_fields(listing.get("post"), name)
         if create is not None:
-            blocks.append(typed_dict(class_name(name, "Create"), create, False, REQUIRED_FIELDS.get(name)))
+            blocks.append(
+                typed_dict(class_name(name, "Create"), create, False, REQUIRED_FIELDS.get(name), True)
+            )
         update = body_fields(detail.get("patch"), name)
         if update is not None:
-            blocks.append(typed_dict(class_name(name, "Update"), update, total=False))
+            blocks.append(typed_dict(class_name(name, "Update"), update, total=False, input_type=True))
         answer = answer_fields(detail.get("get"))
         if answer is not None:
             blocks.append(typed_dict(class_name(name, ""), answer, total=False))
@@ -225,6 +235,7 @@ def render(spec: dict[str, Any]) -> str:
         if "patch" in paths.get(detail_path(paths, name, "wastebasket/") or "", {})
     )
     resource_literal = "\n".join(f"    {json.dumps(name)}," for name, _, _ in found)
+    restorable_literal = "\n".join(f"    {json.dumps(name)}," for name in restorable)
     header = f"""from __future__ import annotations
 
 from collections.abc import Sequence
@@ -242,6 +253,10 @@ FILTER_NAMES: dict[str, frozenset[str]] = {{
 }}
 
 RESTORABLE: frozenset[str] = frozenset({restorable!r})
+
+RestorableResourceName = Literal[
+{restorable_literal}
+]
 
 
 """

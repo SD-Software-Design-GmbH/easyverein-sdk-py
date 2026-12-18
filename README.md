@@ -125,8 +125,9 @@ Mit `Client(api_key=...)` wird der Schlüssel nie erneuert. Das passt für einma
 
 ## Grenzen
 
-- Die Typen für Filter, Eingaben und Antworten stammen aus der OpenAPI-Beschreibung von easyVerein (`easyverein._generated.resources`, zum Beispiel `Member` oder `InvoiceCreate`). `list` und `get` liefern noch einfache Dictionaries. Willst du Typen im Editor, gib das Ergebnis als `Member` an.
+- Die Typen für Filter, Eingaben und Antworten stammen aus der OpenAPI-Beschreibung von easyVerein und liegen in `easyverein.types`, zum Beispiel `Member`, `MemberFilter` oder `InvoiceCreate`. Willst du sie im Editor nutzen, gib sie an: `member: Member = client.get("member", 1)`.
 - Das SDK arbeitet synchron. Für `asyncio` gibt es noch keine Variante.
+- `timeout` gilt je Schritt einer Anfrage (Verbindung, Senden, Warten auf Daten), nicht für die ganze Anfrage.
 - `changes` kann einen Eintrag zweimal liefern. Aktualisiere vorhandene Einträge, statt sie neu anzulegen.
 - `changes` meldet keine gelöschten Einträge, siehe [Änderungen abholen](https://docs.easyverein.com/api/delta-sync#geloschte-eintrage).
 

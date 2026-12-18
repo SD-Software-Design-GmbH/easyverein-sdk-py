@@ -6,7 +6,7 @@ from typing import TypeAlias
 
 FieldSelection: TypeAlias = Sequence[str | Mapping[str, "FieldSelection"]]
 
-_FIELD_NAME = re.compile(r"^[a-z][a-z0-9_]*$", re.IGNORECASE)
+_FIELD_NAME = re.compile(r"[a-z][a-z0-9_]*", re.IGNORECASE)
 
 
 def to_query(selection: FieldSelection) -> str:
@@ -22,6 +22,6 @@ def to_query(selection: FieldSelection) -> str:
 
 
 def _check_name(name: str) -> str:
-    if not _FIELD_NAME.match(name):
+    if not _FIELD_NAME.fullmatch(name):
         raise ValueError(f'"{name}" is not a field name')
     return name

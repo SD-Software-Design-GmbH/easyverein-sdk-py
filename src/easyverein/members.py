@@ -5,18 +5,20 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
+from ._http import to_json
 from .errors import ApiError
 from .ids import Reference, to_id
 
 if TYPE_CHECKING:
-    from .client import Client, Entry
+    from .client import Client
 
 
 class Members:
     def __init__(self, client: Client) -> None:
         self._client = client
 
-    def create(self, contact: Mapping[str, Any], **member: Any) -> Entry:
+    def create(self, contact: Mapping[str, Any], **member: Any) -> Any:
+        to_json(member)
         contact_id = self._client.create("contact-details", contact)["id"]
         try:
             return self._client.create("member", {**member, "contact_details": contact_id})
@@ -25,13 +27,13 @@ class Members:
                 self._remove_contact(contact_id, error)
             raise
 
-    def accept_application(self, member: Reference, join_date: str | None = None) -> Entry:
+    def accept_application(self, member: Reference, join_date: str | None = None) -> Any:
         data: dict[str, Any] = {"is_application": False}
         if join_date:
             data["join_date"] = join_date
         return self._client.update("member", member, data)
 
-    def add_to_group(self, member: Reference, group: Reference, start: str) -> Entry:
+    def add_to_group(self, member: Reference, group: Reference, start: str) -> Any:
         assignment = self._find_group_assignment(member, group)
         if assignment is None:
             return self._client.create(
@@ -49,7 +51,7 @@ class Members:
             data["start"] = start
         return self._client.update("member-group-assignment", assignment, data)
 
-    def remove_from_group(self, member: Reference, group: Reference, end: str) -> Entry | None:
+    def remove_from_group(self, member: Reference, group: Reference, end: str) -> Any:
         assignment = self._find_group_assignment(member, group)
         if assignment is not None and (not assignment.get("end") or assignment["end"] > end):
             return self._client.update("member-group-assignment", assignment, {"end": end})
@@ -57,7 +59,7 @@ class Members:
 
     def set_custom_field(
         self, member: Reference, custom_field: Reference, value: str | int | float | bool
-    ) -> Entry:
+    ) -> Any:
         ids = {"user_object": to_id(member, "member"), "custom_field": to_id(custom_field, "custom-field")}
         assignments = self._client.list("member-custom-field-assignment", filters=ids)
         assignment = next(
@@ -80,7 +82,7 @@ class Members:
         except Exception:
             reason.args = (f"{reason.args[0]} (contact-details {contact_id} could not be removed)",)
 
-    def _find_group_assignment(self, member: Reference, group: Reference) -> Entry | None:
+    def _find_group_assignment(self, member: Reference, group: Reference) -> Any:
         ids = {"user_object": to_id(member, "member"), "member_group": to_id(group, "member-group")}
         assignments = self._client.list("member-group-assignment", filters=ids)
         return next(

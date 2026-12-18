@@ -1,5 +1,4 @@
 from ._fields import FieldSelection
-from ._generated.resources import ResourceName
 from ._http import ParameterValue
 from .client import Changes, Client, Entry
 from .errors import (
@@ -13,6 +12,7 @@ from .errors import (
 from .ids import Reference, to_id
 from .invoices import InvoiceItem
 from .key_store import KeyFile, KeyStore, key_file
+from .types import ResourceName
 
 __all__ = [
     "AccessDeniedError",

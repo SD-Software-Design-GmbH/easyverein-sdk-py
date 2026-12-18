@@ -78,7 +78,7 @@ def test_saves_the_new_key_and_uses_it_for_the_next_request(server: Server, path
 
     assert [call.key for call in api.calls] == ["old", "old", "new"]
     assert path.read_text() == "new"
-    assert client.api_key == "new"
+    assert client.get_api_key() == "new"
     assert path.stat().st_mode & 0o777 == 0o640
     assert sorted(os.listdir(path.parent)) == ["my.key"]
 
@@ -98,7 +98,7 @@ def test_renews_only_once_for_many_requests_and_several_programs(server: Server,
 def test_continues_with_a_key_that_another_program_has_renewed(server: Server, path: Path) -> None:
     api = FakeApi(server.answer)
     client = api.client(key_store=key_file(path))
-    assert client.api_key == "old"
+    assert client.get_api_key() == "old"
     server.valid_key = "new"
     path.write_text("new")
 
@@ -136,7 +136,7 @@ def test_keeps_working_and_warns_without_the_key_when_it_cannot_be_saved(server:
     client.list("member")
     client.list("member")
 
-    assert client.api_key == "new"
+    assert client.get_api_key() == "new"
     assert any("could not be saved" in warning and "the database is gone" in warning for warning in warnings)
     assert "new" not in " ".join(warnings).replace("renewed", "").replace("new one", "")
 
@@ -173,7 +173,7 @@ def test_never_gives_up_an_unsaved_key_because_of_a_rejected_request(server: Ser
 
     with pytest.raises(AuthenticationError):
         client.list("task")
-    assert client.api_key == "new"
+    assert client.get_api_key() == "new"
 
 
 def test_finds_the_new_key_when_a_program_crashed_before_replacing_the_file(

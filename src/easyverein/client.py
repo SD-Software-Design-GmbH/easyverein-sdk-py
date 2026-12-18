@@ -4,28 +4,28 @@ import os
 from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import IO, Any, NamedTuple
+from typing import IO, Any, NamedTuple, Self
 
 import httpx
 
 from ._fields import FieldSelection, to_query
-from ._generated.resources import FILTER_NAMES, RESTORABLE, ResourceName
-from ._http import Files, Http, ParameterValue
+from ._http import Files, Http
 from .errors import ApiError
 from .ids import Reference, to_id
 from .invoices import Invoices
 from .key_store import KeyStore
 from .members import Members
+from .types import FILTER_NAMES, RESTORABLE, ResourceName, RestorableResourceName
 
 _PAGE_SIZE = 100
 _CHANGES_OVERLAP = timedelta(minutes=10)
 
 Entry = dict[str, Any]
-FileContent = bytes | IO[bytes] | os.PathLike[str]
+FileContent = bytes | bytearray | IO[bytes] | str | os.PathLike[str]
 
 
 class Changes(NamedTuple):
-    entries: list[Entry]
+    entries: list[Any]
     next_since: datetime
 
 
@@ -43,7 +43,7 @@ class Client:
         self.members = Members(self)
         self.invoices = Invoices(self)
 
-    def __enter__(self) -> Client:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_exception: object) -> None:
@@ -52,26 +52,25 @@ class Client:
     def close(self) -> None:
         self._http.close()
 
-    @property
-    def api_key(self) -> str:
+    def get_api_key(self) -> str:
         return self._http.key.current()
 
     def list(
         self,
         resource: ResourceName,
         *,
-        filters: Mapping[str, ParameterValue] | None = None,
+        filters: Mapping[str, object] | None = None,
         fields: FieldSelection | None = None,
-    ) -> list[Entry]:
+    ) -> list[Any]:
         return [*self.iterate(resource, filters=filters, fields=fields)]
 
     def iterate(
         self,
         resource: ResourceName,
         *,
-        filters: Mapping[str, ParameterValue] | None = None,
+        filters: Mapping[str, object] | None = None,
         fields: FieldSelection | None = None,
-    ) -> Iterator[Entry]:
+    ) -> Iterator[Any]:
         _check_filters(resource, filters)
         params = {**(filters or {}), "limit": _PAGE_SIZE, **_selection(fields)}
         page = self._http.json("GET", resource, params)
@@ -86,7 +85,7 @@ class Client:
                     return
                 raise
 
-    def count(self, resource: ResourceName, *, filters: Mapping[str, ParameterValue] | None = None) -> int:
+    def count(self, resource: ResourceName, *, filters: Mapping[str, object] | None = None) -> int:
         _check_filters(resource, filters)
         params = {**(filters or {}), "limit": 1, "show_count": True, "query": "{id}"}
         answer = self._http.json("GET", resource, params)
@@ -95,19 +94,19 @@ class Client:
             raise TypeError(f"{resource} does not report a count")
         return count
 
-    def get(self, resource: ResourceName, entry: Reference, *, fields: FieldSelection | None = None) -> Entry:
+    def get(self, resource: ResourceName, entry: Reference, *, fields: FieldSelection | None = None) -> Any:
         return _entry(self._http.json("GET", f"{resource}/{to_id(entry, resource)}", _selection(fields)))
 
-    def create(self, resource: ResourceName, data: Mapping[str, Any]) -> Entry:
+    def create(self, resource: ResourceName, data: Mapping[str, Any]) -> Any:
         return _entry(self._http.json("POST", resource, body=dict(data)))
 
-    def update(self, resource: ResourceName, entry: Reference, data: Mapping[str, Any]) -> Entry:
+    def update(self, resource: ResourceName, entry: Reference, data: Mapping[str, Any]) -> Any:
         return _entry(self._http.json("PATCH", f"{resource}/{to_id(entry, resource)}", body=dict(data)))
 
     def delete(self, resource: ResourceName, entry: Reference) -> None:
         self._http.send("DELETE", f"{resource}/{to_id(entry, resource)}")
 
-    def restore(self, resource: ResourceName, entry: Reference) -> None:
+    def restore(self, resource: RestorableResourceName, entry: Reference) -> None:
         if resource not in RESTORABLE:
             raise ValueError(f"{resource} has no wastebasket")
         self._http.send("PATCH", f"wastebasket/{resource}/{to_id(entry, resource)}", body={})
@@ -117,7 +116,7 @@ class Client:
         resource: ResourceName,
         since: datetime,
         *,
-        filters: Mapping[str, ParameterValue] | None = None,
+        filters: Mapping[str, object] | None = None,
         fields: FieldSelection | None = None,
     ) -> Changes:
         started = datetime.now(UTC)
@@ -127,7 +126,7 @@ class Client:
 
     def upload(
         self, resource: ResourceName, entry: Reference, field: str, file: FileContent, file_name: str
-    ) -> Entry:
+    ) -> Any:
         files: Files = {field: (file_name, _read(file))}
         return _entry(self._http.json("PATCH", f"{resource}/{to_id(entry, resource)}", files=files))
 
@@ -141,7 +140,7 @@ class Client:
         method: str,
         path: str,
         *,
-        params: Mapping[str, ParameterValue] | None = None,
+        params: Mapping[str, object] | None = None,
         json: Any = None,
     ) -> Any:
         return self._http.json(method, path, params, json)
@@ -167,8 +166,8 @@ def _selection(fields: FieldSelection | None) -> dict[str, str]:
 
 
 def _read(file: FileContent) -> bytes:
-    if isinstance(file, bytes):
-        return file
-    if isinstance(file, os.PathLike):
+    if isinstance(file, (bytes, bytearray)):
+        return bytes(file)
+    if isinstance(file, (str, os.PathLike)):
         return Path(file).read_bytes()
     return file.read()

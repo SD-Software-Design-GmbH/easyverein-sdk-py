@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.24"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
@@ -27,7 +27,7 @@ target-version = "py311"
 select = ["E", "F", "I", "B", "UP", "SIM", "A"]
 
 [tool.ruff.lint.per-file-ignores]
-"src/easyverein/_generated/*" = ["E501", "UP013"]
+"src/easyverein/types.py" = ["E501", "UP013"]
 
 [tool.mypy]
 strict = true
