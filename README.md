@@ -10,6 +10,8 @@ Benötigt Python 3.11 oder neuer. Das SDK läuft auf einem Server oder deinem Re
 pip install easyverein
 ```
 
+Das Paket ist nicht dasselbe wie die Community-Bibliothek [python-easyverein](https://github.com/waza-ari/python-easyverein). Beide werden mit `import easyverein` geladen und überschreiben sich gegenseitig, installiere also nur eins davon.
+
 1. In easyVerein unter [Einstellungen → API](https://easyverein.com/app/settings/easyVereinApi/) einen eigenen API-Schlüssel für dein Programm erzeugen.
 2. Den Schlüssel in eine Datei schreiben, die nur dein Programm lesen und ändern darf, zum Beispiel `easyverein.key`. Sie gehört nicht ins Repository und nicht in den Ordner eines Webservers.
 3. Loslegen:

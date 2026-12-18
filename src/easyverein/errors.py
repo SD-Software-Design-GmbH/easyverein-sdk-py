@@ -8,6 +8,8 @@ _GENERAL = ""
 
 
 class ApiError(Exception):
+    """An error response of the API. The message contains what the API answered."""
+
     def __init__(self, status: int, method: str, url: str, body: Any) -> None:
         super().__init__(f"{method} {urlsplit(url).path} failed with {status}{_describe(body)}")
         self.status = status
@@ -20,22 +22,24 @@ class ApiError(Exception):
 
 
 class AuthenticationError(ApiError):
-    pass
+    """The API key is wrong or has expired."""
 
 
 class AccessDeniedError(ApiError):
-    pass
+    """The API key lacks the rights for this."""
 
 
 class NotFoundError(ApiError):
-    pass
+    """The entry does not exist or is in the wastebasket."""
 
 
 class RateLimitError(ApiError):
-    pass
+    """There were still too many requests after waiting several times."""
 
 
 class ValidationError(ApiError):
+    """The API rejected the data. `field_errors` holds the messages per field."""
+
     def __init__(self, status: int, method: str, url: str, body: Any) -> None:
         super().__init__(status, method, url, body)
         self.field_errors = {

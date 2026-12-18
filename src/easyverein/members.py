@@ -14,10 +14,19 @@ if TYPE_CHECKING:
 
 
 class Members:
+    """Common tasks around members, as `client.members`."""
+
     def __init__(self, client: Client) -> None:
         self._client = client
 
     def create(self, contact: Mapping[str, Any], **member: Any) -> Any:
+        """Creates the contact and the member.
+
+        If the API rejects the member, the contact goes to the wastebasket.
+
+        `contact` holds name, address and email. With `is_application=True` this creates a membership
+        application.
+        """
         to_json(member)
         contact_id = self._client.create("contact-details", contact)["id"]
         try:
@@ -28,12 +37,17 @@ class Members:
             raise
 
     def accept_application(self, member: Reference, join_date: str | None = None) -> Any:
+        """Accepts a membership application. easyVerein then assigns the next free membership number."""
         data: dict[str, Any] = {"is_application": False}
         if join_date:
             data["join_date"] = join_date
         return self._client.update("member", member, data)
 
     def add_to_group(self, member: Reference, group: Reference, start: str) -> Any:
+        """Adds a member to a group. Dates have the format `YYYY-MM-DD`.
+
+        A member who is already in the group stays in it, one who has left it joins again.
+        """
         assignment = self._find_group_assignment(member, group)
         if assignment is None:
             return self._client.create(
@@ -52,6 +66,10 @@ class Members:
         return self._client.update("member-group-assignment", assignment, data)
 
     def remove_from_group(self, member: Reference, group: Reference, end: str) -> Any:
+        """Ends the membership in a group.
+
+        Does nothing if the member is not in the group or leaves it before `end`.
+        """
         assignment = self._find_group_assignment(member, group)
         if assignment is not None and (not assignment.get("end") or assignment["end"] > end):
             return self._client.update("member-group-assignment", assignment, {"end": end})
@@ -60,6 +78,10 @@ class Members:
     def set_custom_field(
         self, member: Reference, custom_field: Reference, value: str | int | float | bool
     ) -> Any:
+        """Sets the value of a custom field, whether the member already has one or not.
+
+        Dates have the format `YYYY-MM-DD`.
+        """
         ids = {"user_object": to_id(member, "member"), "custom_field": to_id(custom_field, "custom-field")}
         assignments = self._client.list("member-custom-field-assignment", filters=ids)
         assignment = next(

@@ -32,7 +32,10 @@ Files = Mapping[str, tuple[str, bytes]]
 
 
 class KeyRenewalWarning(UserWarning):
-    pass
+    """The API key expires soon or could not be renewed.
+
+    Pass `on_warning` to the client to handle these messages yourself.
+    """
 
 
 def _warn(message: str) -> None:

@@ -1,5 +1,5 @@
 from ._fields import FieldSelection
-from ._http import ParameterValue
+from ._http import KeyRenewalWarning, ParameterValue
 from .client import Changes, Client, Entry
 from .errors import (
     AccessDeniedError,
@@ -24,6 +24,7 @@ __all__ = [
     "FieldSelection",
     "InvoiceItem",
     "KeyFile",
+    "KeyRenewalWarning",
     "KeyStore",
     "NotFoundError",
     "ParameterValue",

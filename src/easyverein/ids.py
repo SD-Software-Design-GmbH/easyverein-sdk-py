@@ -11,6 +11,10 @@ _REFERENCE = re.compile(r"(?:https://easyverein\.com/api/[^/]+/(?:wastebasket/)?
 
 
 def to_id(reference: Reference, resource: str | None = None) -> int:
+    """Reads the id from an entry, an id or an API URL.
+
+    With `resource`, the URL of an entry of another endpoint is an error.
+    """
     if isinstance(reference, Mapping):
         if "id" not in reference:
             raise ValueError("The entry has no id")

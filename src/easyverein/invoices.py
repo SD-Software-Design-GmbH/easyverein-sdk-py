@@ -12,6 +12,8 @@ if TYPE_CHECKING:
 
 
 class InvoiceItem(TypedDict):
+    """One position of an invoice. `unit_price` is the price of one piece in euros."""
+
     title: str
     quantity: int | float | Decimal
     unit_price: int | float | Decimal
@@ -19,6 +21,8 @@ class InvoiceItem(TypedDict):
 
 
 class Invoices:
+    """Common tasks around invoices, as `client.invoices`."""
+
     def __init__(self, client: Client) -> None:
         self._client = client
 
@@ -32,6 +36,13 @@ class Invoices:
         pdf: FileContent | None = None,
         finalize: bool = False,
     ) -> Any:
+        """Creates an invoice with items, calculates the total and attaches the PDF.
+
+        `kind` is `revenue` for an invoice to somebody, `expense` for one you received. `contact` is the
+        contact the invoice belongs to, not the member. Without `finalize` the invoice stays a draft; once
+        finalized it gets its number and can no longer be changed. If the API rejects the PDF, the draft goes
+        to the wastebasket.
+        """
         draft = self._client.request(
             "POST",
             "invoice/create-invoice",

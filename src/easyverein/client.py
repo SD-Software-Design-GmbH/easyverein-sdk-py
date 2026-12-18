@@ -25,11 +25,27 @@ FileContent = bytes | bytearray | IO[bytes] | str | os.PathLike[str]
 
 
 class Changes(NamedTuple):
+    """The entries that changed, and the point in time to pass as `since` the next time."""
+
     entries: list[Any]
     next_since: datetime
 
 
 class Client:
+    """Access to the easyVerein REST API.
+
+    ```python
+    with Client(key_store=key_file("easyverein.key")) as client:
+        members = client.list("member", filters={"is_application": False})
+    ```
+
+    Every request waits when the rate limit is reached and raises an `ApiError` if the API reports an error.
+    See https://docs.easyverein.com/api/.
+
+    Pass `key_store` to renew the API key automatically, or `api_key` for a fixed key that stops working
+    after 30 days.
+    """
+
     def __init__(
         self,
         *,
@@ -50,9 +66,11 @@ class Client:
         self.close()
 
     def close(self) -> None:
+        """Closes the connections. `with Client(...)` does this for you."""
         self._http.close()
 
     def get_api_key(self) -> str:
+        """The current API key. Differs from the first one after a renewal."""
         return self._http.key.current()
 
     def list(
@@ -62,6 +80,11 @@ class Client:
         filters: Mapping[str, object] | None = None,
         fields: FieldSelection | None = None,
     ) -> list[Any]:
+        """Loads all entries, over all pages.
+
+        `fields` selects what is loaded. A dict selects fields of a related entry:
+        `["id", {"contact_details": ["name"]}]`. Without it, relations are URLs.
+        """
         return [*self.iterate(resource, filters=filters, fields=fields)]
 
     def iterate(
@@ -71,6 +94,11 @@ class Client:
         filters: Mapping[str, object] | None = None,
         fields: FieldSelection | None = None,
     ) -> Iterator[Any]:
+        """Loads the entries page by page while you loop over them, for lists that are too long for `list`.
+
+        Do not change or delete the entries inside the loop. If they no longer match the filters, the next
+        page starts later and entries are skipped. Use `list` for that.
+        """
         _check_filters(resource, filters)
         params = {**(filters or {}), "limit": _PAGE_SIZE, **_selection(fields)}
         page = self._http.json("GET", resource, params)
@@ -86,6 +114,7 @@ class Client:
                 raise
 
     def count(self, resource: ResourceName, *, filters: Mapping[str, object] | None = None) -> int:
+        """Counts the entries that match the filters, without loading them."""
         _check_filters(resource, filters)
         params = {**(filters or {}), "limit": 1, "show_count": True, "query": "{id}"}
         answer = self._http.json("GET", resource, params)
@@ -95,18 +124,23 @@ class Client:
         return count
 
     def get(self, resource: ResourceName, entry: Reference, *, fields: FieldSelection | None = None) -> Any:
+        """Loads one entry. `entry` is the entry, its id or its API URL."""
         return _entry(self._http.json("GET", f"{resource}/{to_id(entry, resource)}", _selection(fields)))
 
     def create(self, resource: ResourceName, data: Mapping[str, Any]) -> Any:
+        """Creates an entry. For members and invoices, `members` and `invoices` are easier."""
         return _entry(self._http.json("POST", resource, body=dict(data)))
 
     def update(self, resource: ResourceName, entry: Reference, data: Mapping[str, Any]) -> Any:
+        """Changes only the given fields of an entry."""
         return _entry(self._http.json("PATCH", f"{resource}/{to_id(entry, resource)}", body=dict(data)))
 
     def delete(self, resource: ResourceName, entry: Reference) -> None:
+        """Deletes an entry. Where the endpoint has a wastebasket, `restore` brings it back."""
         self._http.send("DELETE", f"{resource}/{to_id(entry, resource)}")
 
     def restore(self, resource: RestorableResourceName, entry: Reference) -> None:
+        """Brings an entry back from the wastebasket."""
         if resource not in RESTORABLE:
             raise ValueError(f"{resource} has no wastebasket")
         self._http.send("PATCH", f"wastebasket/{resource}/{to_id(entry, resource)}", body={})
@@ -119,6 +153,13 @@ class Client:
         filters: Mapping[str, object] | None = None,
         fields: FieldSelection | None = None,
     ) -> Changes:
+        """Loads what was created or changed since a point in time. Pass `next_since` the next time.
+
+        The runs overlap by ten minutes so that nothing is missed. An entry can therefore come twice, so
+        update what you already have instead of adding it again. Each endpoint is separate: a new address
+        changes `contact-details`, not `member`. Deleted entries are not included.
+        See https://docs.easyverein.com/api/delta-sync.
+        """
         started = datetime.now(UTC)
         entries = self.list(resource, filters={**(filters or {}), "updated_at__gte": since}, fields=fields)
         server_time = started + self._http.clock_offset
@@ -127,10 +168,15 @@ class Client:
     def upload(
         self, resource: ResourceName, entry: Reference, field: str, file: FileContent, file_name: str
     ) -> Any:
+        """Uploads a file into a field of an existing entry, for example `profile_picture` of a member.
+
+        `file` is the content, an open binary file or the path of a file.
+        """
         files: Files = {field: (file_name, _read(file))}
         return _entry(self._http.json("PATCH", f"{resource}/{to_id(entry, resource)}", files=files))
 
     def download(self, url: str) -> bytes:
+        """Downloads the file behind a file field, for example `path` of an invoice."""
         if not url:
             raise ValueError("The entry has no file")
         return self._http.send("GET", url).content
@@ -143,6 +189,7 @@ class Client:
         params: Mapping[str, object] | None = None,
         json: Any = None,
     ) -> Any:
+        """Sends any other request, for example `client.request("GET", "member/12/additional-info")`."""
         return self._http.json(method, path, params, json)
 
 

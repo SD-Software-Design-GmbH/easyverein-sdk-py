@@ -14,12 +14,28 @@ _RENAME_ATTEMPTS = 5
 
 
 class KeyStore(Protocol):
-    def load(self) -> str: ...
+    """Keeps the API key between two runs of a program. Implement it to store the key in a database."""
 
-    def update(self, exchange: Callable[[str], str]) -> None: ...
+    def load(self) -> str:
+        """Returns the stored key."""
+        ...
+
+    def update(self, exchange: Callable[[str], str]) -> None:
+        """Replaces the stored key with the result of `exchange`.
+
+        Only one program may do this at a time, so lock the key first. Check that you can write before you
+        call `exchange`, and save its result right away: the old key stops working as soon as `exchange`
+        returns a new one.
+        """
+        ...
 
 
 class KeyFile:
+    """Keeps the API key in a file that contains nothing else. Several programs of the same user can share it.
+
+    Do not put it into a folder that a web server delivers.
+    """
+
     def __init__(self, path: str | os.PathLike[str]) -> None:
         self.path = Path(path)
 
@@ -51,6 +67,7 @@ class KeyFile:
 
 
 def key_file(path: str | os.PathLike[str]) -> KeyFile:
+    """Keeps the API key in the file at `path`, see `KeyFile`."""
     return KeyFile(path)
 
 
