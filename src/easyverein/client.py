@@ -53,6 +53,21 @@ class Changes(NamedTuple):
     next_since: datetime
 
 
+class BulkError(Exception):
+    """A bulk request stopped. `results` holds the entries that were already processed, in order.
+
+    `failed_index` is the position of the first entry that was not processed. The cause is in `__cause__`.
+    """
+
+    def __init__(self, cause: BaseException, results: builtins.list[BulkResult], failed_index: int) -> None:
+        super().__init__(f"The bulk request stopped at entry {failed_index}: {cause}")
+        self.results = results
+        self.failed_index = failed_index
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return _restore_bulk_error, (self.args, self.results, self.failed_index)
+
+
 class BulkResult(NamedTuple):
     """The result for one entry of a bulk request, in the order of the entries.
 
@@ -207,6 +222,10 @@ class Client:
         Entries deleted for good no longer appear anywhere. To find those, compare all ids, see
         https://docs.easyverein.com/api/delta-sync#geloschte-eintrage.
         """
+        if "updated_at__gte" not in FILTER_NAMES.get(resource, frozenset()):
+            raise ValueError(
+                f"{resource} cannot be filtered by time, so deleted entries cannot be told apart"
+            )
         started = datetime.now(UTC)
         entries: builtins.list[Any] = []
         page = self._http.json(
@@ -272,12 +291,20 @@ class Client:
         for start in range(0, len(entries), _BULK_SIZE):
             chunk = entries[start : start + _BULK_SIZE]
             try:
-                answer = self._http.json(method, path, body={"entries": [dict(entry) for entry in chunk]})
-            except ApiError as error:
-                if not (isinstance(error.body, list) and len(error.body) == len(chunk)):
-                    raise
-                answer = error.body
-            results.extend(_bulk_results(answer, chunk, path))
+                try:
+                    answer = self._http.json(method, path, body={"entries": [dict(entry) for entry in chunk]})
+                except ApiError as error:
+                    if not _is_bulk_answer(error.body, len(chunk)):
+                        raise
+                    answer = error.body
+                if not _is_bulk_answer(answer, len(chunk)):
+                    raise ValueError(f"{path} did not answer with one result per entry")
+                results.extend(
+                    BulkResult(result["status"], result.get("data"), entry)
+                    for result, entry in zip(answer, chunk, strict=True)
+                )
+            except Exception as error:
+                raise BulkError(error, results, start) from error
         return results
 
     def request(
@@ -292,13 +319,25 @@ class Client:
         return self._http.json(method, path, params, json)
 
 
-def _bulk_results(answer: Any, chunk: Sequence[Mapping[str, Any]], path: str) -> builtins.list[BulkResult]:
-    if not isinstance(answer, list) or len(answer) != len(chunk):
-        raise ValueError(f"{path} did not answer with one result per entry")
-    return [
-        BulkResult(int(result.get("status", 0)), result.get("data"), entry)
-        for result, entry in zip(answer, chunk, strict=True)
-    ]
+def _is_bulk_answer(answer: Any, length: int) -> bool:
+    return (
+        isinstance(answer, list)
+        and len(answer) == length
+        and all(
+            isinstance(result, dict)
+            and isinstance(result.get("status"), int)
+            and not isinstance(result.get("status"), bool)
+            for result in answer
+        )
+    )
+
+
+def _restore_bulk_error(args: tuple[Any, ...], results: list[BulkResult], failed_index: int) -> BulkError:
+    error = BulkError.__new__(BulkError)
+    error.args = args
+    error.results = results
+    error.failed_index = failed_index
+    return error
 
 
 def _entry(answer: Any) -> Entry:

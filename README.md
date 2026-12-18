@@ -129,11 +129,11 @@ Ohne API-Schlüssel, etwa an einem öffentlichen Einlass, geht das mit `verify_p
 Arbeitet dein Programm für eine Person, zum Beispiel eine App, meldet sie sich mit ihren Zugangsdaten an. Das Programm darf dann genau das, was die Person in easyVerein darf:
 
 ```python
-from easyverein import TwoFactorRequired, get_user_token
+from easyverein import TwoFactorRequiredError, get_user_token
 
 try:
     token = get_user_token(club="TSV1", username="max@example.org", password=password)
-except TwoFactorRequired:
+except TwoFactorRequiredError:
     token = get_user_token(club="TSV1", username="max@example.org", password=password, two_factor_code=code)
 ```
 

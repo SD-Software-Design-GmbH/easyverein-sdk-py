@@ -1,0 +1,6 @@
+{
+  "info": {
+    "description": "<details><summary>Changelog</summary><div id=\"summaryBodyChangelog\">\n<h2 class=\"day\">Changes 20.12.2026</h2>\n<ul>\n<li><h4>[<span id=\"new\">New</span>] resignation-reason</h4>\n<p>Reasons why a member left.</p>\n<ul><li>GET/POST: List and create reasons.</li></ul>\n</li>\n<li><h4>member:</h4>\n<ul>\n<li>[<span id=\"new\">New</span>] GET: Added <code>last_login</code>.\n<ul><li>nested detail</li></ul>\n</li>\n<li class=\"x\">PATCH: [<span id=\"breaking\">breaking</span>] Removed <code>member</code> &amp; renamed &lt;field&gt; &ndash; see &#123;docs&#125;.</li>\n</ul>\n</li>\n</ul>\n<h2>Changes 20.12.2026:</h2>\n<ul><li><h4>All:</h4><ul><li>Second block on the same day.</li></ul></li></ul>\n<h2>Changes 19.12.2026:</h2>\n<ul><li><h4>task:</h4><ul><li>Existing entry.</li><li>Added later the same day.</li></ul></li></ul>\n<h2>Changes 01.01.2020:</h2>\n<ul><li><h4>old:</h4><ul><li>Too old.</li></ul></li></ul>\n</div></details>"
+  },
+  "paths": {}
+}

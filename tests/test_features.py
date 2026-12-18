@@ -1,13 +1,19 @@
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from easyverein import (
+    ApiError,
     AuthenticationError,
-    TwoFactorRequired,
+    BulkError,
+    TwoFactorRequiredError,
     ValidationError,
     get_user_token,
     verify_pass,
@@ -39,7 +45,7 @@ def test_asks_for_the_two_factor_code_and_sends_it() -> None:
 
     api = FakeApi(handler)
 
-    with pytest.raises(TwoFactorRequired) as caught:
+    with pytest.raises(TwoFactorRequiredError) as caught:
         get_user_token(**SIGN_IN, transport=api.transport)
     assert caught.value.type == "totp"
     assert get_user_token(**SIGN_IN, two_factor_code=" 123456 ", transport=api.transport) == "user-token"
@@ -98,8 +104,10 @@ def test_needs_the_id_of_every_entry_to_change() -> None:
 def test_reports_an_error_of_the_whole_bulk_request() -> None:
     api = FakeApi(lambda call, index: Answer(400, body={"detail": "kaputt"}))
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(BulkError) as caught:
         api.client().bulk_create("contact-details", [{"first_name": "a", "family_name": "b"}])
+    assert isinstance(caught.value.__cause__, ValidationError)
+    assert caught.value.failed_index == 0
 
 
 def test_refuses_endpoints_without_bulk_requests() -> None:
@@ -187,7 +195,120 @@ def test_checks_a_pass_without_a_key_for_public_scanners() -> None:
     assert api.calls[0].key == ""
 
 
-@pytest.mark.parametrize("scan", ["", "https://easyverein.com/public/TSV1/passes/", "a b"])
+@pytest.mark.parametrize(
+    "scan",
+    [
+        "",
+        "https://easyverein.com/public/TSV1/passes/",
+        "a b",
+        "..",
+        ".",
+        "%2e%2e",
+        "https://x/passes/verify/../",
+        "50%off",
+        "%ff",
+        "https://easyverein.com/public/TSV1/passes/verify/12:abc/extra",
+        "x /passes/verify/12:abc",
+    ],
+)
 def test_refuses_what_is_no_verification_link(scan: str) -> None:
     with pytest.raises(ValueError, match="verification link"):
         verify_pass(scan)
+
+
+def test_keeps_the_results_of_finished_blocks_when_a_later_block_fails() -> None:
+    def handler(call: Call, index: int) -> Answer:
+        if index == 0:
+            return Answer(201, body=[{"status": 201, "data": {"success": True}}] * 100)
+        return Answer(403, body={"detail": "Keine Rechte"})
+
+    entries = [{"first_name": f"ZZ {index}", "family_name": "Test"} for index in range(150)]
+
+    with pytest.raises(BulkError) as caught:
+        FakeApi(handler).client().bulk_create("contact-details", entries)
+    assert len(caught.value.results) == 100
+    assert caught.value.failed_index == 100
+
+
+@pytest.mark.parametrize("body", [["Ungültige Daten"], [{"status": None}], [{}], [{"status": True}]])
+def test_does_not_mistake_other_lists_for_bulk_results(body: Any) -> None:
+    api = FakeApi(lambda call, index: Answer(400, body=body))
+
+    with pytest.raises(BulkError) as caught:
+        api.client().bulk_create("contact-details", [{"first_name": "a", "family_name": "b"}])
+    assert isinstance(caught.value.__cause__, ApiError)
+
+
+def test_recognizes_two_factor_sign_in_whatever_the_status() -> None:
+    api = FakeApi(lambda call, index: Answer(401, body={"needs_two_fa": True, "two_fa_type": "email"}))
+
+    with pytest.raises(TwoFactorRequiredError):
+        get_user_token(**SIGN_IN, transport=api.transport)
+
+
+def test_sends_no_empty_two_factor_code_and_accepts_a_number() -> None:
+    api = FakeApi(lambda call, index: Answer(body={"token": "user-token"}))
+
+    get_user_token(**SIGN_IN, two_factor_code="   ", transport=api.transport)
+    get_user_token(**SIGN_IN, two_factor_code=123456, transport=api.transport)
+
+    assert "two_fa" not in api.calls[0].body
+    assert api.calls[1].body["two_fa"] == "123456"
+
+
+def test_reports_a_redirect_instead_of_following_it() -> None:
+    api = FakeApi(lambda call, index: Answer(302, headers={"Location": "https://easyverein.com/other"}))
+
+    with pytest.raises(ApiError):
+        get_user_token(**SIGN_IN, transport=api.transport)
+    with pytest.raises(ApiError):
+        verify_pass("12:abc", transport=api.transport)
+
+
+def test_refuses_deleted_entries_of_endpoints_that_cannot_be_filtered_by_time() -> None:
+    api = FakeApi(lambda call, index: page([]))
+
+    with pytest.raises(ValueError, match="cannot be filtered by time"):
+        api.client().deleted("interval", datetime.now(UTC))
+    assert api.calls == []
+
+
+def test_loads_change_requests_of_one_kind_only() -> None:
+    api = FakeApi(lambda call, index: page([]))
+
+    api.client().change_requests.list(resource="contact-details-change-request")
+
+    assert [call.path for call in api.calls] == ["contact-details-change-request"]
+
+
+def test_hides_the_token_of_a_pass_and_refuses_answers_that_are_no_pass_check() -> None:
+    failing = FakeApi(lambda call, index: Answer(500, body={}))
+    with pytest.raises(ApiError) as caught:
+        failing.client().passes.verify("12:secretsignature")
+    assert "secretsignature" not in str(caught.value) and "secretsignature" not in caught.value.url
+
+    wrong = FakeApi(lambda call, index: Answer(body={"results": []}))
+    with pytest.raises(ValueError, match="not the result of a pass check"):
+        wrong.client().passes.verify("12:abc")
+
+
+def test_writes_the_same_changelog_as_the_typescript_sdk_for_the_shared_fixture(tmp_path: Path) -> None:
+    fixtures = Path(__file__).parent / "fixtures"
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text((fixtures / "changelog-existing.md").read_text(encoding="utf-8"), encoding="utf-8")
+    script = Path(__file__).parent.parent / "scripts" / "api_changes.py"
+
+    def run() -> str:
+        return subprocess.run(
+            [sys.executable, str(script), str(fixtures / "changelog-spec.json")],
+            env={**os.environ, "CHANGELOG_PATH": str(changelog)},
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+
+    assert "5 new API changes" in run()
+    assert changelog.read_text(encoding="utf-8") == (fixtures / "changelog-expected.md").read_text(
+        encoding="utf-8"
+    )
+    assert "0 new API changes" in run()

@@ -29,19 +29,24 @@ class ChangeRequests:
     def __init__(self, client: Client) -> None:
         self._client = client
 
-    def list(self, *, since: datetime | None = None) -> list[dict[str, Any]]:
+    def list(
+        self, *, since: datetime | None = None, resource: ChangeRequestResource | None = None
+    ) -> list[dict[str, Any]]:
         """Loads the open change requests for bank details and custom fields.
 
         Each one has `resource`, the endpoint it belongs to. With `since`, only those created since then.
+        `resource` loads only one kind, for admin roles that may see only contacts or only members.
         """
         requests: list[dict[str, Any]] = []
-        for resource in _RESOURCES:
+        for kind in _RESOURCES:
+            if resource is not None and kind != resource:
+                continue
             params: dict[str, object] = {"limit": 100}
             if since is not None:
                 params["created_at__gte"] = since
-            page = self._client.request("GET", resource, params=params)
+            page = self._client.request("GET", kind, params=params)
             while True:
-                requests.extend({**entry, "resource": resource} for entry in page["results"])
+                requests.extend({**entry, "resource": kind} for entry in page["results"])
                 if not page.get("next"):
                     break
                 page = self._client.request("GET", page["next"])
