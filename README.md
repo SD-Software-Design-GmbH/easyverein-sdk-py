@@ -51,6 +51,9 @@ for member in members:
 | `client.delete("member", id)` | löschen, bei den meisten Endpunkten in den Papierkorb |
 | `client.restore("member", id)` | aus dem Papierkorb zurückholen |
 | `client.changes("member", since)` | nur laden, was sich geändert hat |
+| `client.deleted("member", since)` | nur laden, was in den Papierkorb kam |
+| `client.bulk_create("contact-details", entries)` | viele Einträge mit wenigen Anfragen anlegen |
+| `client.bulk_update("member", entries)` | viele Einträge mit wenigen Anfragen ändern |
 | `client.upload("member", id, "profile_picture", Path("bild.png"), "bild.png")` | Datei hochladen |
 | `client.download(invoice["path"])` | Datei herunterladen |
 | `client.request("GET", "member/12/additional-info")` | jede andere Anfrage |
@@ -90,6 +93,51 @@ client.invoices.create(
 - **Rechnung:** Das SDK rechnet die Summe aus. Die Rechnung bleibt ein Entwurf, bis du `finalize=True` setzt. Danach lässt sie sich nicht mehr ändern.
 
 Fertige Programme zum Ausprobieren liegen in [`examples`](examples).
+
+### Massenoperationen
+
+`bulk_create` und `bulk_update` schicken 100 Einträge je Anfrage. Die API legt nicht alles oder nichts an: Jedes Ergebnis hat einen eigenen `status`, gescheiterte Einträge fehlen.
+
+```python
+results = client.bulk_create("member-group-assignment", entries)
+failed = [result for result in results if result.status >= 400]
+```
+
+### Änderungsanfragen
+
+Mitglieder beantragen Änderungen an Bankdaten und manchen eigenen Feldern. Admins nehmen sie an oder lehnen sie ab:
+
+```python
+for request in client.change_requests.list():
+    if request.get("field_name") == "iban":
+        client.change_requests.accept(request)
+```
+
+### Mitgliedsausweise prüfen
+
+Steht im Ausweis-Template `qr_code_content_type` auf `3`, enthält der QR-Code einen Prüf-Link. Gib einfach weiter, was der Scanner gelesen hat:
+
+```python
+result = client.passes.verify(scanned_text)
+print(result["valid"], result["card"])
+```
+
+Ohne API-Schlüssel, etwa an einem öffentlichen Einlass, geht das mit `verify_pass(scanned_text)`. Admins des Vereins bekommen mit `client.passes.verify` zusätzlich den Ausweis mit dem Mitglied.
+
+## Anmelden als Mitglied
+
+Arbeitet dein Programm für eine Person, zum Beispiel eine App, meldet sie sich mit ihren Zugangsdaten an. Das Programm darf dann genau das, was die Person in easyVerein darf:
+
+```python
+from easyverein import TwoFactorRequired, get_user_token
+
+try:
+    token = get_user_token(club="TSV1", username="max@example.org", password=password)
+except TwoFactorRequired:
+    token = get_user_token(club="TSV1", username="max@example.org", password=password, two_factor_code=code)
+```
+
+Speichere nur das Token, nie das Passwort, zum Beispiel in einer Datei für `key_file`. Es wird wie ein API-Schlüssel erneuert. `client.me()` liefert dann das eigene Mitglied.
 
 ## Fehler behandeln
 
@@ -131,7 +179,7 @@ Mit `Client(api_key=...)` wird der Schlüssel nie erneuert. Das passt für einma
 - Das SDK arbeitet synchron. Für `asyncio` gibt es noch keine Variante.
 - `timeout` gilt je Schritt einer Anfrage (Verbindung, Senden, Warten auf Daten), nicht für die ganze Anfrage.
 - `changes` kann einen Eintrag zweimal liefern. Aktualisiere vorhandene Einträge, statt sie neu anzulegen.
-- `changes` meldet keine gelöschten Einträge, siehe [Änderungen abholen](https://docs.easyverein.com/api/delta-sync#geloschte-eintrage).
+- `changes` meldet keine gelöschten Einträge, dafür gibt es `deleted`. Endgültig gelöschte Einträge findet nur ein Abgleich aller IDs, siehe [Änderungen abholen](https://docs.easyverein.com/api/delta-sync#geloschte-eintrage).
 
 ## Entwickeln
 

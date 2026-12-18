@@ -1,6 +1,7 @@
 from ._fields import FieldSelection
 from ._http import KeyRenewalWarning, ParameterValue
-from .client import Changes, Client, Entry
+from .change_requests import ChangeRequestResource, ChangeRequests
+from .client import BulkResourceName, BulkResult, Changes, Client, Entry
 from .errors import (
     AccessDeniedError,
     ApiError,
@@ -12,9 +13,19 @@ from .errors import (
 from .ids import Reference, to_id
 from .invoices import InvoiceItem
 from .key_store import KeyFile, KeyStore, key_file
+from .passes import Passes, verify_pass
 from .types import ResourceName
+from .user_token import TwoFactorRequired, get_user_token
 
 __all__ = [
+    "BulkResourceName",
+    "BulkResult",
+    "ChangeRequestResource",
+    "ChangeRequests",
+    "Passes",
+    "TwoFactorRequired",
+    "get_user_token",
+    "verify_pass",
     "AccessDeniedError",
     "ApiError",
     "AuthenticationError",

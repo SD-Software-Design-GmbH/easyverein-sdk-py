@@ -52,7 +52,7 @@ class FakeApi:
             method=request.method,
             path=request.url.path.removeprefix("/api/v3.0/").removeprefix("/"),
             params=dict(request.url.params),
-            key=request.headers["Authorization"].removeprefix("Bearer "),
+            key=request.headers.get("Authorization", "").removeprefix("Bearer "),
             body=json.loads(content) if is_json and content else None,
             content=content,
         )

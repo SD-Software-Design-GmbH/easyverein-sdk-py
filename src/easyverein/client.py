@@ -1,24 +1,46 @@
 from __future__ import annotations
 
+import builtins
 import os
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import IO, Any, NamedTuple, Self
+from typing import IO, Any, Literal, NamedTuple, Self, get_args
 
 import httpx
 
 from ._fields import FieldSelection, to_query
 from ._http import Files, Http
+from .change_requests import ChangeRequests
 from .errors import ApiError
 from .ids import Reference, to_id
 from .invoices import Invoices
 from .key_store import KeyStore
 from .members import Members
+from .passes import Passes
 from .types import FILTER_NAMES, RESTORABLE, ResourceName, RestorableResourceName
 
 _PAGE_SIZE = 100
 _CHANGES_OVERLAP = timedelta(minutes=10)
+_BULK_SIZE = 100
+
+BulkResourceName = Literal[
+    "member",
+    "contact-details",
+    "invoice",
+    "event",
+    "booking",
+    "lending",
+    "participation",
+    "participation-price-group",
+    "application-form-element",
+    "member-group-assignment",
+    "member-custom-field-assignment",
+    "contact-details-custom-field-assignment",
+    "event-custom-field-assignment",
+    "inventory-object-custom-field-assignment",
+    "select-option",
+]
 
 Entry = dict[str, Any]
 FileContent = bytes | bytearray | IO[bytes] | str | os.PathLike[str]
@@ -29,6 +51,18 @@ class Changes(NamedTuple):
 
     entries: list[Any]
     next_since: datetime
+
+
+class BulkResult(NamedTuple):
+    """The result for one entry of a bulk request, in the order of the entries.
+
+    `status` is `201` or `200` if it worked, otherwise the status of the error, for example `400`. `data` is
+    what the API answered for this entry, the error messages if it failed. `entry` is the entry that was sent.
+    """
+
+    status: int
+    data: Any
+    entry: Mapping[str, Any]
 
 
 class Client:
@@ -58,6 +92,8 @@ class Client:
         self._http = Http(api_key, key_store, timeout, on_warning, transport)
         self.members = Members(self)
         self.invoices = Invoices(self)
+        self.change_requests = ChangeRequests(self)
+        self.passes = Passes(self)
 
     def __enter__(self) -> Self:
         return self
@@ -165,6 +201,51 @@ class Client:
         server_time = started + self._http.clock_offset
         return Changes(entries, server_time - _CHANGES_OVERLAP)
 
+    def deleted(self, resource: RestorableResourceName, since: datetime) -> Changes:
+        """Loads what was moved to the wastebasket since a point in time. Pass `next_since` the next time.
+
+        Entries deleted for good no longer appear anywhere. To find those, compare all ids, see
+        https://docs.easyverein.com/api/delta-sync#geloschte-eintrage.
+        """
+        started = datetime.now(UTC)
+        entries: builtins.list[Any] = []
+        page = self._http.json(
+            "GET", f"wastebasket/{resource}/", {"updated_at__gte": since, "limit": _PAGE_SIZE}
+        )
+        while True:
+            entries.extend(page["results"])
+            if not page.get("next"):
+                break
+            try:
+                page = self._http.json("GET", page["next"])
+            except ApiError as error:
+                if error.status == 404:
+                    break
+                raise
+        return Changes(entries, started + self._http.clock_offset - _CHANGES_OVERLAP)
+
+    def bulk_create(
+        self, resource: BulkResourceName, entries: Sequence[Mapping[str, Any]]
+    ) -> builtins.list[BulkResult]:
+        """Creates many entries with few requests, 100 per request.
+
+        Each request counts once for the rate limit. The API does not create all or nothing: check
+        `status` of each result, failed entries are not created.
+        """
+        return self._bulk("POST", resource, "bulk-create", entries)
+
+    def bulk_update(
+        self, resource: BulkResourceName, entries: Sequence[Mapping[str, Any]]
+    ) -> builtins.list[BulkResult]:
+        """Changes many entries with few requests, like `bulk_create`. Every entry needs its `id`."""
+        if any(not entry.get("id") for entry in entries):
+            raise ValueError("Every entry needs its id")
+        return self._bulk("PATCH", resource, "bulk-update", entries)
+
+    def me(self, *, fields: FieldSelection | None = None) -> Any:
+        """Loads the member the token belongs to. Only works with a user token, not with an API key."""
+        return _entry(self._http.json("GET", "member/me", _selection(fields)))
+
     def upload(
         self, resource: ResourceName, entry: Reference, field: str, file: FileContent, file_name: str
     ) -> Any:
@@ -181,6 +262,24 @@ class Client:
             raise ValueError("The entry has no file")
         return self._http.send("GET", url).content
 
+    def _bulk(
+        self, method: str, resource: str, action: str, entries: Sequence[Mapping[str, Any]]
+    ) -> builtins.list[BulkResult]:
+        if resource not in get_args(BulkResourceName):
+            raise ValueError(f"{resource} has no bulk requests")
+        results: builtins.list[BulkResult] = []
+        path = f"{resource}/{action}"
+        for start in range(0, len(entries), _BULK_SIZE):
+            chunk = entries[start : start + _BULK_SIZE]
+            try:
+                answer = self._http.json(method, path, body={"entries": [dict(entry) for entry in chunk]})
+            except ApiError as error:
+                if not (isinstance(error.body, list) and len(error.body) == len(chunk)):
+                    raise
+                answer = error.body
+            results.extend(_bulk_results(answer, chunk, path))
+        return results
+
     def request(
         self,
         method: str,
@@ -191,6 +290,15 @@ class Client:
     ) -> Any:
         """Sends any other request, for example `client.request("GET", "member/12/additional-info")`."""
         return self._http.json(method, path, params, json)
+
+
+def _bulk_results(answer: Any, chunk: Sequence[Mapping[str, Any]], path: str) -> builtins.list[BulkResult]:
+    if not isinstance(answer, list) or len(answer) != len(chunk):
+        raise ValueError(f"{path} did not answer with one result per entry")
+    return [
+        BulkResult(int(result.get("status", 0)), result.get("data"), entry)
+        for result, entry in zip(answer, chunk, strict=True)
+    ]
 
 
 def _entry(answer: Any) -> Entry:
