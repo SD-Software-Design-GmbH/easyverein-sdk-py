@@ -26,9 +26,10 @@ jobs:
           python-version: '3.13'
       - run: pip install -e ".[dev]"
       - run: python scripts/generate_resources.py && ruff format src/easyverein/types.py
+      - run: python scripts/api_changes.py > "$RUNNER_TEMP/changes.md"
       - id: diff
         run: |
-          if git diff --quiet; then
+          if [ -z "$(git status --porcelain -- src/easyverein/types.py CHANGELOG.md)" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -36,23 +37,21 @@ jobs:
       - id: check
         if: steps.diff.outputs.changed == 'true'
         continue-on-error: true
-        run: ruff check . && mypy && pytest
+        run: ruff check . && ruff format --check . && mypy && pytest
       - if: steps.diff.outputs.changed == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -C "$BRANCH"
-          git add src/easyverein/types.py
-          git commit -m "Update types from the OpenAPI document"
-          git push --force origin "$BRANCH"
+          git add src/easyverein/types.py CHANGELOG.md
+          git commit -m "Update types from the OpenAPI document" -m "$(head -c 3000 "$RUNNER_TEMP/changes.md")"
           if [ "${{ steps.check.outcome }}" = "success" ]; then
-            result="Type check, tests and build pass."
-          else
-            result="**Type check, tests or build fail.** The hand-written code needs an update before this can be merged, see the run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            git push origin HEAD:main
+            exit 0
           fi
-          body="The OpenAPI document of easyVerein changed. This updates the generated types.
+          git push --force origin "HEAD:refs/heads/$BRANCH"
+          body="The OpenAPI document of easyVerein changed. **Type check, tests or build fail**, so the hand-written code needs an update before this can be merged. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
-          $result"
+          $(cat "$RUNNER_TEMP/changes.md")"
           if gh pr view "$BRANCH" --json state --jq .state 2>/dev/null | grep -q OPEN; then
             gh pr edit "$BRANCH" --body "$body"
           else

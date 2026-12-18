@@ -189,7 +189,7 @@ python -m venv .venv
 .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/mypy && .venv/bin/pytest
 ```
 
-`python scripts/generate_resources.py` erzeugt die Typen neu aus der [OpenAPI-Beschreibung](https://easyverein.com/api/v3.0/openapi.json). Eine GitHub Action macht das jeden Montag und legt bei Änderungen einen Pull Request an.
+`python scripts/generate_resources.py` erzeugt die Typen neu aus der [OpenAPI-Beschreibung](https://easyverein.com/api/v3.0/openapi.json). Eine GitHub Action macht das jeden Montag und schreibt die Änderungen der API in den [Changelog](CHANGELOG.md). Sind alle Prüfungen grün, landet das direkt auf `main`, sonst als Pull Request.
 
 ---
 
