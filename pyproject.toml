@@ -4,17 +4,37 @@ build-backend = "hatchling.build"
 
 [project]
 name = "easyverein"
-version = "0.1.0"
+version = "1.0.0"
 description = "Python SDK for the easyVerein REST API"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = ["httpx>=0.27,<1"]
-classifiers = ["Private :: Do Not Upload", "Typing :: Typed"]
+authors = [{ name = "SD Software-Design GmbH" }]
+keywords = ["easyverein", "verein", "api", "sdk"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://github.com/SD-Software-Design-GmbH/easyverein-sdk-py"
+Documentation = "https://docs.easyverein.com/api"
+Issues = "https://github.com/SD-Software-Design-GmbH/easyverein-sdk-py/issues"
+Changelog = "https://github.com/SD-Software-Design-GmbH/easyverein-sdk-py/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "LICENSE", "CHANGELOG.md"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/easyverein"]

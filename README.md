@@ -92,7 +92,7 @@ client.invoices.create(
 - **Gruppen und eigene Felder:** Das SDK ändert einen vorhandenen Eintrag oder legt einen neuen an, je nachdem, was schon da ist.
 - **Rechnung:** Das SDK rechnet die Summe aus. Die Rechnung bleibt ein Entwurf, bis du `finalize=True` setzt. Danach lässt sie sich nicht mehr ändern.
 
-Fertige Programme zum Ausprobieren liegen in [`examples`](examples).
+Fertige Programme zum Ausprobieren liegen in [`examples`](https://github.com/SD-Software-Design-GmbH/easyverein-sdk-py/tree/main/examples).
 
 ### Massenoperationen
 
@@ -189,8 +189,10 @@ python -m venv .venv
 .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/mypy && .venv/bin/pytest
 ```
 
-`python scripts/generate_resources.py` erzeugt die Typen neu aus der [OpenAPI-Beschreibung](https://easyverein.com/api/v3.0/openapi.json). Eine GitHub Action macht das jeden Montag und schreibt die Änderungen der API in den [Changelog](CHANGELOG.md). Sind alle Prüfungen grün, landet das direkt auf `main`, sonst als Pull Request.
+`python scripts/generate_resources.py` erzeugt die Typen neu aus der [OpenAPI-Beschreibung](https://easyverein.com/api/v3.0/openapi.json). Eine GitHub Action macht das jeden Montag und schreibt die Änderungen der API in den [Changelog](https://github.com/SD-Software-Design-GmbH/easyverein-sdk-py/blob/main/CHANGELOG.md). Sind alle Prüfungen grün, landet das direkt auf `main`, sonst als Pull Request.
+
+Zum Veröffentlichen die Version in `pyproject.toml` erhöhen, auf `main` committen und den passenden Tag pushen, zum Beispiel `v1.0.1`. Die Action prüft alles noch einmal und veröffentlicht das Paket auf PyPI.
 
 ---
 
-[easyVerein](https://easyverein.com) ist ein Produkt der [SD Software-Design GmbH](https://software-design.de) · [MIT-Lizenz](LICENSE)
+[easyVerein](https://easyverein.com) ist ein Produkt der [SD Software-Design GmbH](https://software-design.de) · [MIT-Lizenz](https://github.com/SD-Software-Design-GmbH/easyverein-sdk-py/blob/main/LICENSE)
