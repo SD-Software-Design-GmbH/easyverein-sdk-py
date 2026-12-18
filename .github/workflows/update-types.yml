@@ -1,0 +1,60 @@
+name: Update types from the OpenAPI document
+
+on:
+  schedule:
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: update-types
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      BRANCH: update-openapi-types
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -e ".[dev]"
+      - run: python scripts/generate_resources.py && ruff format src/easyverein/_generated
+      - id: diff
+        run: |
+          if git diff --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - id: check
+        if: steps.diff.outputs.changed == 'true'
+        continue-on-error: true
+        run: ruff check . && mypy && pytest
+      - if: steps.diff.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          git add src/easyverein/_generated
+          git commit -m "Update types from the OpenAPI document"
+          git push --force origin "$BRANCH"
+          if [ "${{ steps.check.outcome }}" = "success" ]; then
+            result="Type check, tests and build pass."
+          else
+            result="**Type check, tests or build fail.** The hand-written code needs an update before this can be merged, see the run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          fi
+          body="The OpenAPI document of easyVerein changed. This updates the generated types.
+
+          $result"
+          if gh pr view "$BRANCH" --json state --jq .state 2>/dev/null | grep -q OPEN; then
+            gh pr edit "$BRANCH" --body "$body"
+          else
+            gh pr create --head "$BRANCH" --title "Update types from the OpenAPI document" --body "$body"
+          fi
